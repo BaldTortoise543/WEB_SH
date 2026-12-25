@@ -25,6 +25,11 @@ import {
   escapeHtml,
 } from "@/lib/email/send-email";
 import { sanitizeLogData } from "@/lib/logger";
+import { buildGradesCsv, sanitizeCsvCell } from "@/lib/utils";
+import {
+  gradeSubmissionSchema,
+  updateUserAccountSchema,
+} from "@/lib/validation/schemas";
 
 function mockCtx(
   role: "admin" | "teacher" | "student",
@@ -315,5 +320,55 @@ describe("Email HTML Escaping & Logger Masking", () => {
     expect(sanitized.token).toBe("[REDACTED]");
     expect(sanitized.email).toBe("s***@example.com");
     expect(sanitized.action).toBe("auth.login");
+  });
+});
+
+describe("Grading, Account & CSV Export Security", () => {
+  it("neutralizes spreadsheet formula injection in CSV cells", () => {
+    expect(sanitizeCsvCell("=CMD('calc')")).toBe(`"'=CMD('calc')"`);
+    expect(sanitizeCsvCell("+1+1")).toBe(`"'+1+1"`);
+    expect(sanitizeCsvCell("-2+3")).toBe(`"'-2+3"`);
+    expect(sanitizeCsvCell("@SUM(A1)")).toBe(`"'@SUM(A1)"`);
+    expect(sanitizeCsvCell('Nguyễn "An"')).toBe(`"Nguyễn ""An"""`);
+  });
+
+  it("builds UTF-8 BOM CSV for Vietnamese grade export", () => {
+    const csv = buildGradesCsv([
+      {
+        studentName: "Trần Bình",
+        status: "graded",
+        score: 9.5,
+        maxScore: 10,
+        submittedAt: null,
+        feedback: "Tốt",
+      },
+    ]);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv).toContain("Trần Bình");
+    expect(csv).toContain("9.5");
+  });
+
+  it("validates gradeSubmissionSchema and updateUserAccountSchema", () => {
+    const validGrade = gradeSubmissionSchema.safeParse({
+      submissionId: "11111111-1111-4111-8111-111111111111",
+      score: "8.5",
+      feedback: "Bài làm tốt",
+      decision: "graded",
+    });
+    expect(validGrade.success).toBe(true);
+
+    const invalidGrade = gradeSubmissionSchema.safeParse({
+      submissionId: "not-a-uuid",
+      score: -1,
+      decision: "graded",
+    });
+    expect(invalidGrade.success).toBe(false);
+
+    const validAccount = updateUserAccountSchema.safeParse({
+      userId: "11111111-1111-4111-8111-111111111111",
+      role: "teacher",
+      status: "locked",
+    });
+    expect(validAccount.success).toBe(true);
   });
 });

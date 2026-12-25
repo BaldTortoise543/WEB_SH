@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { submitAssignmentAction, type ActionState } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
@@ -20,6 +20,32 @@ export function SubmitAssignmentForm({
     submitAssignmentAction,
     INITIAL_STATE
   );
+  const storageKey = `edulms_draft_${assignmentId}`;
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (disabled || initialText) return;
+    try {
+      const saved = window.localStorage.getItem(storageKey);
+      if (saved && textareaRef.current && !textareaRef.current.value) {
+        textareaRef.current.value = saved;
+      }
+    } catch {
+      // Ignore storage access errors in restricted contexts.
+    }
+  }, [disabled, initialText, storageKey]);
+
+  function handleTextChange(value: string) {
+    try {
+      if (value) {
+        window.localStorage.setItem(storageKey, value);
+      } else {
+        window.localStorage.removeItem(storageKey);
+      }
+    } catch {
+      // Ignore storage access errors.
+    }
+  }
 
   if (disabled) {
     return (
@@ -48,10 +74,12 @@ export function SubmitAssignmentForm({
       <div className="space-y-1.5">
         <Label htmlFor={`answer-${assignmentId}`}>Câu trả lời (văn bản)</Label>
         <Textarea
+          ref={textareaRef}
           id={`answer-${assignmentId}`}
           name="textAnswer"
           defaultValue={initialText}
-          placeholder="Nhập nội dung bài làm của bạn..."
+          onChange={(e) => handleTextChange(e.target.value)}
+          placeholder="Nhập nội dung bài làm của bạn (tự động lưu nháp trên trình duyệt)..."
         />
       </div>
 
@@ -67,9 +95,21 @@ export function SubmitAssignmentForm({
         />
       </div>
 
-      <Button type="submit" size="sm" disabled={pending}>
-        {pending ? "Đang nộp bài..." : "Nộp bài"}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" name="mode" value="submit" size="sm" disabled={pending}>
+          {pending ? "Đang xử lý..." : "Nộp bài"}
+        </Button>
+        <Button
+          type="submit"
+          name="mode"
+          value="draft"
+          variant="outline"
+          size="sm"
+          disabled={pending}
+        >
+          Lưu nháp lên máy chủ
+        </Button>
+      </div>
     </form>
   );
 }

@@ -67,6 +67,27 @@ export const createAssignmentSchema = z.object({
 export const submitAssignmentSchema = z.object({
   assignmentId: z.string().uuid("Mã bài tập không hợp lệ."),
   textAnswer: z.string().trim().max(10000, "Nội dung trả lời tối đa 10000 ký tự.").default(""),
+  mode: z.enum(["draft", "submit"]).default("submit"),
+});
+
+export const gradeSubmissionSchema = z.object({
+  submissionId: z.string().uuid("Mã bài nộp không hợp lệ."),
+  score: z.coerce
+    .number()
+    .min(0, "Điểm không được nhỏ hơn 0.")
+    .max(1000, "Điểm không vượt quá 1000."),
+  feedback: z.string().trim().max(5000, "Nhận xét tối đa 5000 ký tự.").default(""),
+  decision: z.enum(["graded", "returned"]).default("graded"),
+});
+
+export const updateUserAccountSchema = z.object({
+  userId: z.string().uuid("Mã người dùng không hợp lệ."),
+  role: z.enum(["admin", "teacher", "student"], {
+    message: "Vai trò không hợp lệ.",
+  }),
+  status: z.enum(["active", "locked"], {
+    message: "Trạng thái tài khoản không hợp lệ.",
+  }),
 });
 
 export const totpCodeSchema = z.object({

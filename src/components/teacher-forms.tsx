@@ -1,9 +1,14 @@
 "use client";
 
 import { useActionState } from "react";
-import { createAssignmentAction, type ActionState } from "@/app/actions";
+import {
+  createAssignmentAction,
+  gradeSubmissionAction,
+  type ActionState,
+} from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { buildGradesCsv } from "@/lib/utils";
 
 const INITIAL_STATE: ActionState = { ok: false, message: "" };
 
@@ -141,5 +146,132 @@ export function CreateAssignmentForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+export function GradeSubmissionForm({
+  submissionId,
+  maxScore,
+  initialScore,
+  initialFeedback,
+}: {
+  submissionId: string;
+  maxScore: number;
+  initialScore: number | null;
+  initialFeedback: string;
+}) {
+  const [state, action, pending] = useActionState(
+    gradeSubmissionAction,
+    INITIAL_STATE
+  );
+
+  return (
+    <form action={action} className="space-y-2.5 border-t border-slate-200 pt-2.5">
+      <input type="hidden" name="submissionId" value={submissionId} />
+
+      {state.message && (
+        <div
+          className={`rounded-md border px-2.5 py-1.5 text-xs ${
+            state.ok
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+              : "border-red-200 bg-red-50 text-red-700"
+          }`}
+        >
+          {state.message}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="space-y-1">
+          <Label htmlFor={`score-${submissionId}`} className="text-xs">
+            Điểm (tối đa {maxScore})
+          </Label>
+          <Input
+            id={`score-${submissionId}`}
+            name="score"
+            type="number"
+            min="0"
+            max={maxScore}
+            step="0.25"
+            defaultValue={initialScore ?? ""}
+            placeholder="0"
+            className="h-8 text-xs"
+          />
+        </div>
+        <div className="sm:col-span-2 space-y-1">
+          <Label htmlFor={`feedback-${submissionId}`} className="text-xs">
+            Nhận xét của giáo viên
+          </Label>
+          <Input
+            id={`feedback-${submissionId}`}
+            name="feedback"
+            defaultValue={initialFeedback}
+            placeholder="Nhập nhận xét hoặc lý do yêu cầu làm lại..."
+            className="h-8 text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="submit"
+          name="decision"
+          value="graded"
+          size="sm"
+          disabled={pending}
+        >
+          {pending ? "Đang lưu..." : "Chấm điểm"}
+        </Button>
+        <Button
+          type="submit"
+          name="decision"
+          value="returned"
+          variant="outline"
+          size="sm"
+          disabled={pending}
+        >
+          Yêu cầu làm lại
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function ExportGradesCsvButton({
+  assignmentTitle,
+  rows,
+}: {
+  assignmentTitle: string;
+  rows: Array<{
+    studentName: string;
+    status: string;
+    score: number | null;
+    maxScore: number;
+    submittedAt: string | null;
+    feedback: string;
+  }>;
+}) {
+  function handleExport() {
+    const csv = buildGradesCsv(rows);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const safeFileName = assignmentTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/gi, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 50);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `bang-diem-${safeFileName || "bai-tap"}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={handleExport}>
+      Xuất bảng điểm CSV
+    </Button>
   );
 }

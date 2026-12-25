@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
 export function isSupabaseConfiguredServer(): boolean {
@@ -45,6 +46,30 @@ export async function createClient() {
           // Server Components cannot directly mutate cookies; proxy refreshes them.
         }
       },
+    },
+  });
+}
+
+/**
+ * Creates a privileged Supabase client using SUPABASE_SERVICE_ROLE_KEY.
+ * Only use inside trusted server actions/routes after explicit RBAC checks.
+ */
+export function createAdminClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (
+    !url ||
+    !serviceRoleKey ||
+    serviceRoleKey.includes("your-supabase-service-role-key")
+  ) {
+    return null;
+  }
+
+  return createSupabaseClient(url, serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
     },
   });
 }

@@ -1,6 +1,10 @@
 import { requireRole } from "@/lib/security/auth-guard";
 import { AppShell } from "@/components/app-shell";
-import { CreateAssignmentForm } from "@/components/teacher-forms";
+import {
+  CreateAssignmentForm,
+  ExportGradesCsvButton,
+  GradeSubmissionForm,
+} from "@/components/teacher-forms";
 import { DownloadFileButton } from "@/components/download-file-button";
 import {
   Badge,
@@ -38,7 +42,10 @@ interface SubmissionRow {
   student_id: string;
   status: string;
   text_answer: string;
+  score: number | null;
+  feedback: string;
   submitted_at: string | null;
+  graded_at: string | null;
   attempt_count: number;
   profiles: { full_name: string } | null;
   submission_files: SubmissionFile[];
@@ -55,6 +62,23 @@ export default async function TeacherPage() {
     .order("name", { ascending: true });
 
   const classList = (classes ?? []) as ClassItem[];
+  const classIds = classList.map((c) => c.id);
+
+  const studentCountByClass = new Map<string, number>();
+  if (classIds.length > 0) {
+    const { data: studentMembers } = await ctx.supabase
+      .from("class_members")
+      .select("class_id")
+      .in("class_id", classIds)
+      .eq("member_role", "student");
+
+    for (const m of studentMembers ?? []) {
+      studentCountByClass.set(
+        m.class_id,
+        (studentCountByClass.get(m.class_id) ?? 0) + 1
+      );
+    }
+  }
 
   const { data: assignments } = await ctx.supabase
     .from("assignments")
@@ -71,7 +95,7 @@ export default async function TeacherPage() {
     const { data: submissions } = await ctx.supabase
       .from("submissions")
       .select(
-        "id, assignment_id, student_id, status, text_answer, submitted_at, attempt_count, profiles(full_name), submission_files(id, submission_id, storage_path, original_name, mime_type, size_bytes, checksum_sha256, scan_status, created_at)"
+        "id, assignment_id, student_id, status, text_answer, score, feedback, submitted_at, graded_at, attempt_count, profiles(full_name), submission_files(id, submission_id, storage_path, original_name, mime_type, size_bytes, checksum_sha256, scan_status, created_at)"
       )
       .in("assignment_id", assignmentIds)
       .order("submitted_at", { ascending: false });
@@ -132,11 +156,29 @@ export default async function TeacherPage() {
                           {assignment.max_score}
                         </CardDescription>
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={assignment.status === "published" ? "success" : "warning"}>
                           {assignment.status === "published" ? "Đã công bố" : "Bản nháp"}
                         </Badge>
-                        <Badge variant="default">{subs.length} bài nộp</Badge>
+                        <Badge variant="default">
+                          {subs.filter((s) => s.status !== "draft").length}/
+                          {studentCountByClass.get(assignment.class_id) ?? subs.length} đã nộp
+                        </Badge>
+                        <Badge variant="neutral">
+                          {subs.filter((s) => s.status === "graded").length} đã chấm
+                        </Badge>
+                        <ExportGradesCsvButton
+                          assignmentTitle={assignment.title}
+                          rows={subs.map((s) => ({
+                            studentName:
+                              s.profiles?.full_name || s.student_id.slice(0, 8),
+                            status: s.status,
+                            score: s.score,
+                            maxScore: assignment.max_score,
+                            submittedAt: s.submitted_at,
+                            feedback: s.feedback ?? "",
+                          }))}
+                        />
                       </div>
                     </div>
                   </CardHeader>
@@ -206,6 +248,12 @@ export default async function TeacherPage() {
                                   ))}
                                 </div>
                               )}
+                              <GradeSubmissionForm
+                                submissionId={sub.id}
+                                maxScore={assignment.max_score}
+                                initialScore={sub.score}
+                                initialFeedback={sub.feedback ?? ""}
+                              />
                             </div>
                           ))}
                         </div>

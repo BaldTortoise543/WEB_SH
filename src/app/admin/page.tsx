@@ -1,7 +1,11 @@
 import { requireRole } from "@/lib/security/auth-guard";
 import { removeMemberAction } from "@/app/actions";
 import { AppShell } from "@/components/app-shell";
-import { AssignMemberForm, CreateClassForm } from "@/components/admin-forms";
+import {
+  AssignMemberForm,
+  CreateClassForm,
+  ManageUserAccountRow,
+} from "@/components/admin-forms";
 import { Button } from "@/components/ui/button";
 import {
   Badge,
@@ -153,6 +157,28 @@ export default async function AdminPage() {
                   </div>
                 );
               })
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Quản lý tài khoản ({profileList.length})</CardTitle>
+            <CardDescription>
+              Phân quyền vai trò, khóa/mở khóa tài khoản và gửi yêu cầu đặt lại mật khẩu.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2.5">
+            {profileList.length === 0 ? (
+              <p className="text-sm text-slate-500">Chưa có tài khoản nào.</p>
+            ) : (
+              profileList.map((p) => (
+                <ManageUserAccountRow
+                  key={p.id}
+                  profile={p}
+                  isSelf={p.id === ctx.user.id}
+                />
+              ))
             )}
           </CardContent>
         </Card>

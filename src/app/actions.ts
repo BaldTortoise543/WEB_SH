@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient, createClient } from "@/lib/supabase/server";
 import {
   AuthError,
   requireClassStudentOrAdmin,
@@ -19,6 +19,7 @@ import {
 import { recordAuditLog } from "@/lib/security/audit";
 import { checkRateLimit, extractClientIp } from "@/lib/security/rate-limit";
 import {
+  buildGradedSubmissionEmail,
   buildSubmissionConfirmationEmail,
   sendEmail,
 } from "@/lib/email/send-email";
@@ -26,7 +27,9 @@ import {
   assignMemberSchema,
   createAssignmentSchema,
   createClassSchema,
+  gradeSubmissionSchema,
   submitAssignmentSchema,
+  updateUserAccountSchema,
 } from "@/lib/validation/schemas";
 import { formatDateTimeVi } from "@/lib/utils";
 
@@ -394,6 +397,7 @@ export async function submitAssignmentAction(
     const parsed = submitAssignmentSchema.safeParse({
       assignmentId: formData.get("assignmentId"),
       textAnswer: formData.get("textAnswer") ?? "",
+      mode: formData.get("mode") ?? "submit",
     });
 
     if (!parsed.success) {
@@ -402,6 +406,8 @@ export async function submitAssignmentAction(
         message: parsed.error.issues[0]?.message ?? "Nội dung nộp bài không hợp lệ.",
       };
     }
+
+    const isDraft = parsed.data.mode === "draft";
 
     const { data: assignment, error: assignErr } = await ctx.supabase
       .from("assignments")
@@ -457,26 +463,32 @@ export async function submitAssignmentAction(
 
     const now = new Date();
     const isPastDue = assignment.due_at ? now > new Date(assignment.due_at) : false;
-    if (isPastDue && !assignment.allow_late) {
+    if (!isDraft && isPastDue && !assignment.allow_late) {
       return { ok: false, message: "Bài tập đã quá hạn và không cho phép nộp trễ." };
     }
 
     const { data: existing } = await ctx.supabase
       .from("submissions")
-      .select("id, attempt_count, graded_at")
+      .select("id, attempt_count, graded_at, status")
       .eq("assignment_id", assignment.id)
       .eq("student_id", ctx.user.id)
       .maybeSingle();
 
-    if (existing?.graded_at) {
+    if (existing?.status === "graded") {
       return {
         ok: false,
         message: "Bài nộp đã được chấm điểm, không thể chỉnh sửa.",
       };
     }
 
-    const submissionStatus = isPastDue ? "late" : "submitted";
-    const nextAttempt = (existing?.attempt_count ?? 0) + 1;
+    const submissionStatus = isDraft
+      ? "draft"
+      : isPastDue
+        ? "late"
+        : "submitted";
+    const nextAttempt = isDraft
+      ? (existing?.attempt_count ?? 0)
+      : (existing?.attempt_count ?? 0) + 1;
 
     const { data: submission, error: subErr } = await ctx.supabase
       .from("submissions")
@@ -486,7 +498,7 @@ export async function submitAssignmentAction(
           student_id: ctx.user.id,
           status: submissionStatus,
           text_answer: parsed.data.textAnswer,
-          submitted_at: now.toISOString(),
+          submitted_at: isDraft ? null : now.toISOString(),
           attempt_count: nextAttempt,
         },
         { onConflict: "assignment_id,student_id" }
@@ -541,7 +553,7 @@ export async function submitAssignmentAction(
 
     await recordAuditLog(ctx.supabase, {
       actorId: ctx.user.id,
-      action: "submission.submit",
+      action: isDraft ? "submission.save_draft" : "submission.submit",
       targetTable: "submissions",
       targetId: submission.id,
       ipAddress: ip,
@@ -552,7 +564,7 @@ export async function submitAssignmentAction(
       },
     });
 
-    if (ctx.user.email) {
+    if (!isDraft && ctx.user.email) {
       const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
       const emailContent = buildSubmissionConfirmationEmail({
         assignmentTitle: assignment.title,
@@ -571,14 +583,283 @@ export async function submitAssignmentAction(
     revalidatePath("/teacher");
     return {
       ok: true,
-      message: isPastDue
-        ? "Đã nộp bài (trễ hạn)."
-        : "Đã nộp bài thành công.",
+      message: isDraft
+        ? "Đã lưu bản nháp."
+        : isPastDue
+          ? "Đã nộp bài (trễ hạn)."
+          : "Đã nộp bài thành công.",
     };
   } catch (err) {
     return {
       ok: false,
       message: err instanceof AuthError ? err.message : "Đã xảy ra lỗi khi nộp bài.",
+    };
+  }
+}
+
+export async function gradeSubmissionAction(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  try {
+    const ctx = await requireRole(["teacher", "admin"], { mode: "throw" });
+    const ip = await getActionClientIp();
+    const rl = await checkRateLimit({ tier: "general", ip, userId: ctx.user.id });
+    if (!rl.allowed) {
+      return {
+        ok: false,
+        message: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
+      };
+    }
+
+    const parsed = gradeSubmissionSchema.safeParse({
+      submissionId: formData.get("submissionId"),
+      score: formData.get("score") ?? 0,
+      feedback: formData.get("feedback") ?? "",
+      decision: formData.get("decision") ?? "graded",
+    });
+
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Dữ liệu chấm điểm không hợp lệ.",
+      };
+    }
+
+    const { data: sub, error: subErr } = await ctx.supabase
+      .from("submissions")
+      .select("id, student_id, assignment_id, assignments(class_id, title, max_score)")
+      .eq("id", parsed.data.submissionId)
+      .single();
+
+    if (subErr || !sub) {
+      return { ok: false, message: "Không tìm thấy bài nộp." };
+    }
+
+    const assignment = sub.assignments as unknown as {
+      class_id: string;
+      title: string;
+      max_score: number;
+    } | null;
+
+    if (!assignment) {
+      return { ok: false, message: "Không tìm thấy thông tin bài tập." };
+    }
+
+    await requireClassTeacherOrAdmin(ctx, assignment.class_id);
+
+    if (
+      parsed.data.decision === "graded" &&
+      parsed.data.score > assignment.max_score
+    ) {
+      return {
+        ok: false,
+        message: `Điểm không được vượt quá điểm tối đa (${assignment.max_score}).`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    const isReturned = parsed.data.decision === "returned";
+
+    const { error: updateErr } = await ctx.supabase
+      .from("submissions")
+      .update({
+        status: parsed.data.decision,
+        score: isReturned ? null : parsed.data.score,
+        feedback: parsed.data.feedback,
+        graded_at: isReturned ? null : nowIso,
+        graded_by: ctx.user.id,
+      })
+      .eq("id", sub.id);
+
+    if (updateErr) {
+      return { ok: false, message: "Không thể cập nhật điểm. Vui lòng thử lại." };
+    }
+
+    await recordAuditLog(ctx.supabase, {
+      actorId: ctx.user.id,
+      action: isReturned ? "submission.return" : "submission.grade",
+      targetTable: "submissions",
+      targetId: sub.id,
+      ipAddress: ip,
+      metadata: {
+        assignment_id: sub.assignment_id,
+        score: isReturned ? null : parsed.data.score,
+        decision: parsed.data.decision,
+      },
+    });
+
+    const adminClient = createAdminClient();
+    if (adminClient) {
+      const { data: userData } = await adminClient.auth.admin.getUserById(
+        sub.student_id
+      );
+      const studentEmail = userData?.user?.email;
+      if (studentEmail) {
+        const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+        const emailContent = buildGradedSubmissionEmail({
+          assignmentTitle: assignment.title,
+          scoreText: isReturned
+            ? "Yêu cầu làm lại"
+            : `${parsed.data.score}/${assignment.max_score}`,
+          feedback: parsed.data.feedback,
+          assignmentUrl: `${appUrl}/student`,
+        });
+        void sendEmail({
+          to: studentEmail,
+          subject: emailContent.subject,
+          html: emailContent.html,
+        });
+      }
+    }
+
+    revalidatePath("/teacher");
+    revalidatePath("/student");
+    return {
+      ok: true,
+      message: isReturned
+        ? "Đã gửi yêu cầu làm lại cho học sinh."
+        : "Đã lưu điểm và nhận xét.",
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof AuthError ? err.message : "Đã xảy ra lỗi khi chấm điểm.",
+    };
+  }
+}
+
+export async function updateUserAccountAction(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  try {
+    const ctx = await requireRole(["admin"], { mode: "throw" });
+    const ip = await getActionClientIp();
+    const rl = await checkRateLimit({ tier: "general", ip, userId: ctx.user.id });
+    if (!rl.allowed) {
+      return {
+        ok: false,
+        message: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
+      };
+    }
+
+    const parsed = updateUserAccountSchema.safeParse({
+      userId: formData.get("userId"),
+      role: formData.get("role"),
+      status: formData.get("status"),
+    });
+
+    if (!parsed.success) {
+      return {
+        ok: false,
+        message: parsed.error.issues[0]?.message ?? "Dữ liệu tài khoản không hợp lệ.",
+      };
+    }
+
+    if (parsed.data.userId === ctx.user.id) {
+      return {
+        ok: false,
+        message: "Không thể tự khóa hoặc hạ quyền tài khoản của chính mình.",
+      };
+    }
+
+    const { error } = await ctx.supabase
+      .from("profiles")
+      .update({
+        role: parsed.data.role,
+        status: parsed.data.status,
+      })
+      .eq("id", parsed.data.userId);
+
+    if (error) {
+      return { ok: false, message: "Không thể cập nhật tài khoản." };
+    }
+
+    await recordAuditLog(ctx.supabase, {
+      actorId: ctx.user.id,
+      action: "user.update_account",
+      targetTable: "profiles",
+      targetId: parsed.data.userId,
+      ipAddress: ip,
+      metadata: {
+        role: parsed.data.role,
+        status: parsed.data.status,
+      },
+    });
+
+    revalidatePath("/admin");
+    return { ok: true, message: "Đã cập nhật quyền và trạng thái tài khoản." };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof AuthError ? err.message : "Đã xảy ra lỗi cập nhật tài khoản.",
+    };
+  }
+}
+
+export async function forcePasswordResetAction(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  try {
+    const ctx = await requireRole(["admin"], { mode: "throw" });
+    const ip = await getActionClientIp();
+    const rl = await checkRateLimit({ tier: "general", ip, userId: ctx.user.id });
+    if (!rl.allowed) {
+      return {
+        ok: false,
+        message: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
+      };
+    }
+
+    const userId = String(formData.get("userId") ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(userId)) {
+      return { ok: false, message: "Mã người dùng không hợp lệ." };
+    }
+
+    const adminClient = createAdminClient();
+    if (!adminClient) {
+      return {
+        ok: false,
+        message: "Thiếu SUPABASE_SERVICE_ROLE_KEY để gửi email đặt lại mật khẩu.",
+      };
+    }
+
+    const { data: userData, error: userErr } =
+      await adminClient.auth.admin.getUserById(userId);
+    const email = userData?.user?.email;
+    if (userErr || !email) {
+      return { ok: false, message: "Không tìm thấy email của người dùng này." };
+    }
+
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+    const { error: resetErr } = await adminClient.auth.resetPasswordForEmail(
+      email,
+      { redirectTo: `${appUrl}/auth/callback?next=/settings/security` }
+    );
+
+    if (resetErr) {
+      return { ok: false, message: "Không thể gửi email đặt lại mật khẩu." };
+    }
+
+    await recordAuditLog(ctx.supabase, {
+      actorId: ctx.user.id,
+      action: "user.force_password_reset",
+      targetTable: "auth.users",
+      targetId: userId,
+      ipAddress: ip,
+    });
+
+    revalidatePath("/admin");
+    return {
+      ok: true,
+      message: "Đã gửi email yêu cầu đặt lại mật khẩu cho người dùng.",
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof AuthError ? err.message : "Đã xảy ra lỗi khi gửi yêu cầu.",
     };
   }
 }

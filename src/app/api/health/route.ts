@@ -22,10 +22,10 @@ export async function GET() {
     const supabase = await createClient();
     const { error } = await supabase
       .from("profiles")
-      .select("id", { head: true, count: "exact" })
+      .select("id")
       .limit(1);
 
-    // RLS may return empty count without error or permission error if unauthenticated;
+    // RLS may return empty rows without error or 42501/PGRST301 permission error if unauthenticated;
     // a network/connection failure produces a distinct error status.
     const isDbReachable = !error || error.code === "PGRST301" || error.code === "42501";
 

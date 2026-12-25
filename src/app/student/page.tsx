@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireRole } from "@/lib/security/auth-guard";
 import { AppShell } from "@/components/app-shell";
 import { SubmitAssignmentForm } from "@/components/student-forms";
@@ -42,8 +43,28 @@ interface StudentSubmissionRow {
 
 export const dynamic = "force-dynamic";
 
-export default async function StudentPage() {
+type StudentFilter = "all" | "pending" | "submitted" | "graded" | "overdue";
+
+const FILTER_OPTIONS: Array<{ key: StudentFilter; label: string }> = [
+  { key: "all", label: "Tất cả" },
+  { key: "pending", label: "Chưa nộp" },
+  { key: "submitted", label: "Đã nộp" },
+  { key: "graded", label: "Đã chấm" },
+  { key: "overdue", label: "Quá hạn" },
+];
+
+export default async function StudentPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string }>;
+}) {
   const ctx = await requireRole(["student"], { mode: "redirect" });
+  const resolvedParams = await searchParams;
+  const activeFilter: StudentFilter = FILTER_OPTIONS.some(
+    (f) => f.key === resolvedParams.status
+  )
+    ? (resolvedParams.status as StudentFilter)
+    : "all";
 
   // RLS automatically restricts assignments to published items in enrolled classes.
   const [{ data: assignments }, { data: submissions }] = await Promise.all([
@@ -67,27 +88,71 @@ export default async function StudentPage() {
     submissionMap.set(s.assignment_id, s);
   }
 
+  const now = new Date();
+  const filteredAssignments = assignmentList.filter((assignment) => {
+    const sub = submissionMap.get(assignment.id);
+    const isGraded = sub?.status === "graded";
+    const isSubmitted =
+      sub?.status === "submitted" || sub?.status === "late" || isGraded;
+    const isOverdue =
+      !isSubmitted && Boolean(assignment.due_at && now > new Date(assignment.due_at));
+
+    switch (activeFilter) {
+      case "pending":
+        return !isSubmitted;
+      case "submitted":
+        return isSubmitted && !isGraded;
+      case "graded":
+        return isGraded;
+      case "overdue":
+        return isOverdue;
+      default:
+        return true;
+    }
+  });
+
   return (
     <AppShell profile={ctx.profile} email={ctx.user.email ?? ""}>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Bài tập của tôi</h1>
-          <p className="text-sm text-slate-600">
-            Xem các bài tập đã công bố trong lớp và nộp bài bằng văn bản hoặc tệp an toàn.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Bài tập của tôi</h1>
+            <p className="text-sm text-slate-600">
+              Xem các bài tập đã công bố trong lớp và nộp bài bằng văn bản hoặc tệp an toàn.
+            </p>
+          </div>
+          <nav className="flex flex-wrap gap-1.5" aria-label="Lọc bài tập">
+            {FILTER_OPTIONS.map((opt) => (
+              <Link
+                key={opt.key}
+                href={opt.key === "all" ? "/student" : `/student?status=${opt.key}`}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                  activeFilter === opt.key
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {opt.label}
+              </Link>
+            ))}
+          </nav>
         </div>
 
-        {assignmentList.length === 0 ? (
+        {filteredAssignments.length === 0 ? (
           <Card>
             <CardContent className="pt-6 text-sm text-slate-500">
-              Hiện chưa có bài tập nào được công bố cho lớp của bạn.
+              {assignmentList.length === 0
+                ? "Hiện chưa có bài tập nào được công bố cho lớp của bạn."
+                : "Không có bài tập nào khớp với bộ lọc đã chọn."}
             </CardContent>
           </Card>
         ) : (
           <div className="space-y-4">
-            {assignmentList.map((assignment) => {
+            {filteredAssignments.map((assignment) => {
               const submission = submissionMap.get(assignment.id);
-              const isGraded = Boolean(submission?.graded_at);
+              const isGraded = submission?.status === "graded";
+              const isReturned = submission?.status === "returned";
+              const isDraft = submission?.status === "draft";
 
               return (
                 <Card key={assignment.id}>
@@ -105,20 +170,28 @@ export default async function StudentPage() {
                         variant={
                           isGraded
                             ? "default"
-                            : submission
-                              ? submission.status === "late"
-                                ? "warning"
-                                : "success"
-                              : "neutral"
+                            : isReturned
+                              ? "warning"
+                              : isDraft
+                                ? "neutral"
+                                : submission
+                                  ? submission.status === "late"
+                                    ? "warning"
+                                    : "success"
+                                  : "neutral"
                         }
                       >
                         {isGraded
                           ? `Đã chấm: ${submission?.score ?? "—"}`
-                          : submission
-                            ? submission.status === "late"
-                              ? "Đã nộp (trễ)"
-                              : "Đã nộp"
-                            : "Chưa nộp"}
+                          : isReturned
+                            ? "Yêu cầu làm lại"
+                            : isDraft
+                              ? "Bản nháp"
+                              : submission
+                                ? submission.status === "late"
+                                  ? "Đã nộp (trễ)"
+                                  : "Đã nộp"
+                                : "Chưa nộp"}
                       </Badge>
                     </div>
                   </CardHeader>
