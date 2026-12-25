@@ -1,13 +1,7 @@
 import Link from "next/link";
-import {
-  BookOpen,
-  GraduationCap,
-  LayoutDashboard,
-  LogOut,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
+import { GraduationCap, LogOut } from "lucide-react";
 import { signOutAction } from "@/app/actions";
+import { AppNavLinks } from "@/components/app-nav-links";
 import { Badge } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { Profile, UserRole } from "@/lib/types/database";
@@ -16,48 +10,6 @@ const ROLE_LABELS: Record<UserRole, string> = {
   admin: "Quản trị viên",
   teacher: "Giáo viên",
   student: "Học sinh",
-};
-
-const NAV_ITEMS: Record<
-  UserRole,
-  Array<{ href: string; label: string; icon: React.ReactNode }>
-> = {
-  admin: [
-    {
-      href: "/admin",
-      label: "Quản lý lớp & thành viên",
-      icon: <Users className="h-4 w-4" />,
-    },
-    {
-      href: "/settings/security",
-      label: "Bảo mật & 2FA",
-      icon: <ShieldCheck className="h-4 w-4" />,
-    },
-  ],
-  teacher: [
-    {
-      href: "/teacher",
-      label: "Lớp học & bài tập",
-      icon: <BookOpen className="h-4 w-4" />,
-    },
-    {
-      href: "/settings/security",
-      label: "Bảo mật & 2FA",
-      icon: <ShieldCheck className="h-4 w-4" />,
-    },
-  ],
-  student: [
-    {
-      href: "/student",
-      label: "Bài tập của tôi",
-      icon: <LayoutDashboard className="h-4 w-4" />,
-    },
-    {
-      href: "/settings/security",
-      label: "Bảo mật & 2FA",
-      icon: <ShieldCheck className="h-4 w-4" />,
-    },
-  ],
 };
 
 export function AppShell({
@@ -69,55 +21,55 @@ export function AppShell({
   email: string;
   children: React.ReactNode;
 }) {
-  const navItems = NAV_ITEMS[profile.role];
+  const displayName = profile.full_name || email;
+  const initials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "U";
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
-      <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-slate-200 bg-white flex flex-col">
-        <div className="flex items-center gap-2.5 px-5 py-4 border-b border-slate-200">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white">
+    <div className="min-h-screen bg-slate-50/90 flex flex-col md:flex-row">
+      <aside className="w-full md:w-68 shrink-0 border-b md:border-b-0 md:border-r border-slate-200/90 bg-white flex flex-col">
+        <Link
+          href="/"
+          className="flex items-center gap-3 px-5 py-4 border-b border-slate-200/80 hover:bg-slate-50/60 transition-colors"
+        >
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
             <GraduationCap className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-slate-900 leading-tight">
+            <p className="text-sm font-bold text-slate-900 leading-tight">
               EduLMS
             </p>
             <p className="text-xs text-slate-500">Quản lý dạy &amp; học</p>
           </div>
-        </div>
+        </Link>
 
-        <nav className="flex-1 p-3 space-y-1 flex md:flex-col overflow-x-auto gap-1">
-          {navItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap transition-colors"
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </Link>
-          ))}
-        </nav>
+        <AppNavLinks role={profile.role} />
 
-        <div className="border-t border-slate-200 p-4 space-y-3">
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-slate-900 truncate">
-              {profile.full_name || email}
-            </p>
-            <p className="text-xs text-slate-500 truncate">{email}</p>
-            <Badge variant="default">{ROLE_LABELS[profile.role]}</Badge>
+        <div className="border-t border-slate-200/80 p-4 space-y-3 bg-slate-50/40">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-sm font-semibold text-slate-900 truncate">
+                {displayName}
+              </p>
+              <p className="text-xs text-slate-500 truncate">{email}</p>
+            </div>
           </div>
-          <form action={signOutAction}>
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              className="w-full justify-start"
-            >
-              <LogOut className="h-4 w-4" />
-              Đăng xuất
-            </Button>
-          </form>
+          <div className="flex items-center justify-between gap-2">
+            <Badge variant="default">{ROLE_LABELS[profile.role]}</Badge>
+            <form action={signOutAction}>
+              <Button type="submit" variant="outline" size="sm">
+                <LogOut className="h-3.5 w-3.5" />
+                Đăng xuất
+              </Button>
+            </form>
+          </div>
         </div>
       </aside>
 

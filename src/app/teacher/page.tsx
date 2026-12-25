@@ -107,10 +107,47 @@ export default async function TeacherPage() {
     <AppShell profile={ctx.profile} email={ctx.user.email ?? ""}>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Không gian Giáo viên</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Không gian Giáo viên
+          </h1>
           <p className="text-sm text-slate-600">
-            Tạo bài tập cho các lớp phụ trách và theo dõi bài nộp của học sinh.
+            Tạo bài tập cho các lớp phụ trách, chấm điểm và theo dõi bài nộp của học sinh.
           </p>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Lớp phụ trách</p>
+              <p className="mt-1 text-2xl font-bold text-slate-900">{classList.length}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Bài tập đã tạo</p>
+              <p className="mt-1 text-2xl font-bold text-blue-600">{assignmentList.length}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Bài đã nộp</p>
+              <p className="mt-1 text-2xl font-bold text-emerald-600">
+                {submissionList.filter((s) => s.status !== "draft").length}
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Chờ chấm điểm</p>
+              <p className="mt-1 text-2xl font-bold text-amber-600">
+                {
+                  submissionList.filter(
+                    (s) => s.status === "submitted" || s.status === "late"
+                  ).length
+                }
+              </p>
+            </CardContent>
+          </Card>
         </div>
 
         <Card>

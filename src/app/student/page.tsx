@@ -138,6 +138,53 @@ export default async function StudentPage({
           </nav>
         </div>
 
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Tổng bài tập</p>
+              <p className="mt-1 text-2xl font-bold text-slate-900">{assignmentList.length}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Chưa nộp</p>
+              <p className="mt-1 text-2xl font-bold text-amber-600">
+                {
+                  assignmentList.filter((a) => {
+                    const st = submissionMap.get(a.id)?.status;
+                    return !st || st === "draft" || st === "returned";
+                  }).length
+                }
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Đã nộp</p>
+              <p className="mt-1 text-2xl font-bold text-blue-600">
+                {
+                  assignmentList.filter((a) => {
+                    const st = submissionMap.get(a.id)?.status;
+                    return st === "submitted" || st === "late";
+                  }).length
+                }
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Đã chấm điểm</p>
+              <p className="mt-1 text-2xl font-bold text-emerald-600">
+                {
+                  assignmentList.filter(
+                    (a) => submissionMap.get(a.id)?.status === "graded"
+                  ).length
+                }
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
         {filteredAssignments.length === 0 ? (
           <Card>
             <CardContent className="pt-6 text-sm text-slate-500">

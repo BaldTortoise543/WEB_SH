@@ -60,11 +60,44 @@ export default async function AdminPage() {
   return (
     <AppShell profile={ctx.profile} email={ctx.user.email ?? ""}>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Bảng điều khiển Quản trị viên</h1>
-          <p className="text-sm text-slate-600">
-            Tạo lớp học, gán giáo viên/học sinh và theo dõi nhật ký bảo mật.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+              Bảng điều khiển Quản trị viên
+            </h1>
+            <p className="text-sm text-slate-600">
+              Tạo lớp học, gán giáo viên/học sinh, quản lý tài khoản và theo dõi nhật ký bảo mật.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Tổng lớp học</p>
+              <p className="mt-1 text-2xl font-bold text-slate-900">{classList.length}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Lớp đang hoạt động</p>
+              <p className="mt-1 text-2xl font-bold text-emerald-600">
+                {classList.filter((c) => c.is_active).length}
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Tài khoản hệ thống</p>
+              <p className="mt-1 text-2xl font-bold text-blue-600">{profileList.length}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-5">
+              <p className="text-xs font-medium text-slate-500">Nhật ký gần đây</p>
+              <p className="mt-1 text-2xl font-bold text-slate-900">{auditList.length}</p>
+            </CardContent>
+          </Card>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
